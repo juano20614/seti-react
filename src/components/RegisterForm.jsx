@@ -31,7 +31,7 @@ export default function RegisterForm({ onRegisterSuccess, onAlert }) {
           id="reg-name"
           name="name"
           type="text"
-          placeholder="Juan Gómez"
+          placeholder="Juan David Marulanda"
           value={formData.name}
           onChange={handleChange}
           required
@@ -44,7 +44,7 @@ export default function RegisterForm({ onRegisterSuccess, onAlert }) {
           id="reg-doc"
           name="doc"
           type="text"
-          placeholder="1094888777"
+          placeholder="1091202566"
           value={formData.doc}
           onChange={handleChange}
           required
@@ -57,7 +57,7 @@ export default function RegisterForm({ onRegisterSuccess, onAlert }) {
           id="reg-email"
           name="email"
           type="email"
-          placeholder="usuario@armenia.gov.co"
+          placeholder="juanmarucasta@armenia.gov.co"
           value={formData.email}
           onChange={handleChange}
           required
@@ -70,7 +70,7 @@ export default function RegisterForm({ onRegisterSuccess, onAlert }) {
           id="reg-phone"
           name="phone"
           type="tel"
-          placeholder="3001234567"
+          placeholder="3104914257"
           value={formData.phone}
           onChange={handleChange}
           required
