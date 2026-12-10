@@ -1,5 +1,7 @@
 import { useState } from 'react';
 
+const API_REGISTER_URL = 'http://localhost:3000/api/register';
+
 export default function RegisterForm({ onRegisterSuccess, onAlert }) {
   const [formData, setFormData] = useState({
     name: '',
@@ -8,19 +10,53 @@ export default function RegisterForm({ onRegisterSuccess, onAlert }) {
     phone: '',
     password: '',
   });
+  const [isLoading, setIsLoading] = useState(false);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    onAlert(`¡Cuenta creada con éxito para ${formData.name}! Inicia sesión.`, 'success');
+    setIsLoading(true);
 
-    setTimeout(() => {
-      onRegisterSuccess();
-    }, 1200);
+
+    const payload = {
+      nombre: formData.nombreCompleto,   
+      documento: formData.documentoIdentidad,  
+      correo: formData.email,   
+      telefono: formData.numeroCelular,   
+      password: formData.contrasenia,
+    };
+
+    try {
+      const response = await fetch(API_REGISTER_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        // Toma el mensaje de error que devuelva tu backend o uno por defecto
+        const errorMsg = data?.message || data?.mensaje || 'No se pudo completar el registro.';
+        throw new Error(errorMsg);
+      }
+
+      onAlert(`¡Cuenta creada con éxito para ${formData.name}! Inicia sesión.`, 'success');
+
+      setTimeout(() => {
+        onRegisterSuccess();
+      }, 1200);
+    } catch (error) {
+      onAlert(error.message || 'Error de conexión con el servidor.', 'error');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -35,6 +71,7 @@ export default function RegisterForm({ onRegisterSuccess, onAlert }) {
           value={formData.name}
           onChange={handleChange}
           required
+          disabled={isLoading}
         />
       </div>
 
@@ -48,6 +85,7 @@ export default function RegisterForm({ onRegisterSuccess, onAlert }) {
           value={formData.doc}
           onChange={handleChange}
           required
+          disabled={isLoading}
         />
       </div>
 
@@ -61,6 +99,7 @@ export default function RegisterForm({ onRegisterSuccess, onAlert }) {
           value={formData.email}
           onChange={handleChange}
           required
+          disabled={isLoading}
         />
       </div>
 
@@ -74,6 +113,7 @@ export default function RegisterForm({ onRegisterSuccess, onAlert }) {
           value={formData.phone}
           onChange={handleChange}
           required
+          disabled={isLoading}
         />
       </div>
 
@@ -88,11 +128,12 @@ export default function RegisterForm({ onRegisterSuccess, onAlert }) {
           value={formData.password}
           onChange={handleChange}
           required
+          disabled={isLoading}
         />
       </div>
 
-      <button type="submit" className="btn-primary">
-        Crear Cuenta Pasajero
+      <button type="submit" className="btn-primary" disabled={isLoading}>
+        {isLoading ? 'Creando cuenta...' : 'Crear Cuenta Pasajero'}
       </button>
     </form>
   );
