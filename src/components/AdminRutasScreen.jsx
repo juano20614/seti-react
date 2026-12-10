@@ -419,9 +419,9 @@ export default function AdminRutasScreen() {
               type="button"
               className="btn-primary"
               style={{ backgroundColor: '#718093' }}
-              onClick={() => setRutaAEliminar(null)}
+              onClick={() => setRutaAEliminar(null)} 
             >
-              Cancelar
+              Cancelar juano
             </button>
             <button
               type="button"
