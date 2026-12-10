@@ -19,11 +19,17 @@ const RUTAS_PROXIMAS_PASAJERO = [
   },
 ];
 
-export default function DashboardScreen({ user, onLogout, onOpenRutas }) {
+export default function DashboardScreen({
+  user,
+  onLogout,
+  onOpenRutas,
+  onOpenAdminRutas,
+  onChangeRole,
+}) {
   const [balance, setBalance] = useState(15500);
   const [statusMsg, setStatusMsg] = useState('');
 
-  const role = user?.role || 'pasajero';
+  const role = user?.role === 'admin' ? 'admin' : 'pasajero';
 
   const handleRecharge = () => {
     setBalance((prev) => prev + 5000);
@@ -41,6 +47,40 @@ export default function DashboardScreen({ user, onLogout, onOpenRutas }) {
         <span className={`role-badge role-${role}`}>
           {role.toUpperCase()}
         </span>
+      </div>
+
+      {/* Selector rápido de modo demo (Pasajero / Admin) */}
+      <div
+        style={{
+          display: 'flex',
+          gap: '6px',
+          marginBottom: '14px',
+          background: '#e9eef4',
+          padding: '4px',
+          borderRadius: '10px',
+        }}
+      >
+        {['pasajero', 'admin'].map((r) => (
+          <button
+            key={r}
+            type="button"
+            onClick={() => onChangeRole && onChangeRole(r)}
+            style={{
+              flex: 1,
+              padding: '6px 4px',
+              border: 'none',
+              borderRadius: '8px',
+              fontSize: '0.75rem',
+              fontWeight: '700',
+              cursor: 'pointer',
+              backgroundColor: role === r ? 'var(--primary-blue)' : 'transparent',
+              color: role === r ? '#ffffff' : '#555555',
+              textTransform: 'capitalize',
+            }}
+          >
+            {r}
+          </button>
+        ))}
       </div>
 
       {statusMsg && (
@@ -91,28 +131,6 @@ export default function DashboardScreen({ user, onLogout, onOpenRutas }) {
         </div>
       )}
 
-      {role === 'conductor' && (
-        <div className="dashboard-role-card">
-          <h3 style={{ fontSize: '1rem', color: 'var(--primary-blue)' }}>
-            🚌 Terminal de Bus #04
-          </h3>
-          <p style={{ fontSize: '0.85rem', marginTop: '8px' }}>
-            Validador NFC: <b style={{ color: 'var(--success-green)' }}>Operativo</b>
-          </p>
-          <p style={{ fontSize: '0.85rem', marginTop: '4px' }}>
-            Pasajeros cobrados hoy: <b>142</b>
-          </p>
-          <button
-            type="button"
-            className="btn-consultar-rutas"
-            style={{ marginTop: '14px', marginBottom: 0 }}
-            onClick={onOpenRutas}
-          >
-            <span>🚌</span> Consultar rutas activas
-          </button>
-        </div>
-      )}
-
       {role === 'admin' && (
         <div className="dashboard-role-card">
           <h3 style={{ fontSize: '1rem', color: 'var(--primary-blue)' }}>
@@ -128,9 +146,9 @@ export default function DashboardScreen({ user, onLogout, onOpenRutas }) {
             type="button"
             className="btn-consultar-rutas"
             style={{ marginTop: '14px', marginBottom: 0 }}
-            onClick={onOpenRutas}
+            onClick={onOpenAdminRutas}
           >
-            <span>🚌</span> Consultar rutas activas
+            <span>🛰️</span> Gestionar y Seguir Rutas
           </button>
         </div>
       )}

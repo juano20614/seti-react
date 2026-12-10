@@ -3,7 +3,7 @@ export const rutasArmenia = [
     id: 'ruta-1',
     nombre: 'Ruta 1: Puerto Espejo - Centro - Regavit',
     descripcion: 'Conecta el sur con el centro y el norte de la ciudad.',
-    estado: 'En servicio (4 buses activos)',
+    estado: 'En servicio (3 buses activos)',
     color: '#00a8cc',
     puntos: [
       [4.5201, -75.7005],
@@ -22,7 +22,7 @@ export const rutasArmenia = [
     id: 'ruta-2',
     nombre: 'Ruta 2: Terminal - Universidad del Quindío',
     descripcion: 'Recorrido directo hacia el campus universitario.',
-    estado: 'En servicio (3 buses activos)',
+    estado: 'En servicio (2 buses activos)',
     color: '#e63946',
     puntos: [
       [4.5262, -75.6883],
@@ -79,6 +79,53 @@ export const rutasPredefinidas = [
   },
 ];
 
+export const corredoresArmenia = {
+  surNorte: {
+    label: 'Corredor Sur - Centro - Norte (Av. Bolívar)',
+    puntos: [
+      [4.5180, -75.7010],
+      [4.5290, -75.6890],
+      [4.5360, -75.6790],
+      [4.5480, -75.6670],
+      [4.5590, -75.6570],
+    ],
+  },
+  occidenteCentro: {
+    label: 'Corredor Occidente - Estadio - Centro',
+    puntos: [
+      [4.5240, -75.7050],
+      [4.5275, -75.6950],
+      [4.5315, -75.6860],
+      [4.5345, -75.6805],
+    ],
+  },
+  norteOriente: {
+    label: 'Corredor Norte - Uniquindío - La Castellana',
+    puntos: [
+      [4.5390, -75.6750],
+      [4.5460, -75.6680],
+      [4.5520, -75.6620],
+      [4.5565, -75.6550],
+    ],
+  },
+};
+
+export function obtenerRutasSistema() {
+  const guardadas = localStorage.getItem('seti_rutas_sistema');
+  if (guardadas) {
+    try {
+      return JSON.parse(guardadas);
+    } catch {
+      return [...rutasArmenia];
+    }
+  }
+  return [...rutasArmenia];
+}
+
+export function guardarRutasSistema(rutas) {
+  localStorage.setItem('seti_rutas_sistema', JSON.stringify(rutas));
+}
+
 export function obtenerTodasLasRutas() {
-  return [...rutasArmenia, ...rutasPredefinidas];
+  return [...obtenerRutasSistema(), ...rutasPredefinidas];
 }

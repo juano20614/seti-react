@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import AdminRutasScreen from './components/AdminRutasScreen';
 import AuthScreen from './components/AuthScreen';
 import DashboardScreen from './components/DashboardScreen';
 import RutasScreen from './components/RutasScreen';
@@ -27,10 +28,12 @@ export default function App() {
     setScreen('dashboard');
   };
 
+  const enVistaSecundaria = screen === 'rutas' || screen === 'admin-rutas';
+
   return (
     <div className="mobile-frame">
       <div className="app-header">
-        {screen === 'rutas' ? (
+        {enVistaSecundaria ? (
           <>
             <div style={{ textAlign: 'left' }}>
               <h1>SETI Armenia</h1>
@@ -74,11 +77,17 @@ export default function App() {
         />
       ) : screen === 'rutas' ? (
         <RutasScreen onBack={() => setScreen('dashboard')} />
+      ) : screen === 'admin-rutas' ? (
+        <AdminRutasScreen />
       ) : (
-        <DashboardScreen
+ <DashboardScreen
           user={session}
           onLogout={handleLogout}
           onOpenRutas={() => setScreen('rutas')}
+          onOpenAdminRutas={() => setScreen('admin-rutas')}
+          onChangeRole={(newRole) =>
+            setSession((prev) => ({ ...prev, role: newRole }))
+          }
         />
       )}
     </div>
