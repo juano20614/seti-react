@@ -1,12 +1,109 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import {
-  corredoresArmenia,
-  guardarRutasSistema,
-  obtenerRutasSistema,
-} from '../data/rutasData';
+import { corredoresArmenia } from '../data/rutasData';
 import '../styles/admin-rutas.css';
+
+const API_RUTAS_URL = 'http://localhost:3000/rutas';
+
+const RECORRIDO_BASE_ARMENIA = [
+  [4.5338, -75.6811],
+  [4.5365, -75.6885],
+  [4.5392, -75.6950],
+  [4.5425, -75.7020],
+  [4.5460, -75.7095],
+];
+
+const COLORES_LINEA = {
+  naranja: '#f97316',
+  orange: '#f97316',
+  rojo: '#ef4444',
+  red: '#ef4444',
+  azul: '#0284c7',
+  blue: '#0284c7',
+  verde: '#16a34a',
+  green: '#16a34a',
+  amarillo: '#eab308',
+  morado: '#9333ea',
+};
+
+const resolverColorHex = (colorLinea) => {
+  if (!colorLinea) return '#00a8cc';
+  if (colorLinea.startsWith('#')) return colorLinea;
+  return COLORES_LINEA[colorLinea.trim().toLowerCase()] || '#00a8cc';
+};
+
+const obtenerPuntosCorredor = (corredorKey, index = 0) => {
+  const corredorObj = corredoresArmenia?.[corredorKey];
+  if (Array.isArray(corredorObj?.puntos) && corredorObj.puntos.length >= 2) {
+    return corredorObj.puntos;
+  }
+
+  const offsetLat = (index % 5) * 0.004 - 0.008;
+  const offsetLng = ((index % 3) - 1) * 0.005;
+  return RECORRIDO_BASE_ARMENIA.map(([lat, lng]) => [
+    Number((lat + offsetLat).toFixed(6)),
+    Number((lng + offsetLng).toFixed(6)),
+  ]);
+};
+
+const extraerIdNumerico = (raw) => {
+  const candidato =
+    raw?.id_ruta ??
+    raw?.id ??
+    raw?.ruta?.id_ruta ??
+    raw?.ruta?.id;
+  const num = Number(candidato);
+  return Number.isInteger(num) && num > 0 ? num : null;
+};
+
+const normalizarRutaBackend = (raw, index = 0) => {
+  const fuente = raw?.ruta && typeof raw.ruta === 'object' ? raw.ruta : raw;
+  const idNumerico = extraerIdNumerico(raw);
+  const id = String(idNumerico ?? fuente.id_ruta ?? fuente.id ?? index + 1);
+  const nombre = fuente.nombre_ruta ?? fuente.nombre ?? `Ruta ${id}`;
+  const descripcion = fuente.descripcion_recorrido ?? fuente.descripcion ?? '';
+  const corredor = fuente.corredor_vial ?? fuente.corredor ?? 'Armenia';
+  const colorTexto = fuente.color_linea ?? 'Naranja';
+  const color = resolverColorHex(colorTexto);
+  const cantidadBuses = Math.max(0, Number(fuente.buses_activos ?? 0));
+  const activa = fuente.estado !== false;
+
+  let puntos = fuente.puntos ?? fuente.coordenadas ?? fuente.recorrido;
+  if (typeof puntos === 'string') {
+    try {
+      puntos = JSON.parse(puntos);
+    } catch {
+      puntos = null;
+    }
+  }
+  if (!Array.isArray(puntos) || puntos.length < 2) {
+    puntos = obtenerPuntosCorredor('surNorte', index);
+  }
+
+  const prefijo = 300 + ((idNumerico || index + 1) * 17) % 600;
+  const buses = Array.from({ length: cantidadBuses }, (_, i) => ({
+    id: `BUS-${prefijo + i}`,
+    puntoInicioIdx: i % puntos.length,
+  }));
+
+  return {
+    id,
+    idRutaNumerico: idNumerico,
+    nombre,
+    descripcion,
+    corredor,
+    colorTexto,
+    color,
+    cantidadBuses,
+    activa,
+    estadoTexto: activa
+      ? `En servicio (${cantidadBuses} ${cantidadBuses === 1 ? 'bus activo' : 'buses activos'})`
+      : 'Inactiva',
+    puntos,
+    buses,
+  };
+};
 
 export default function AdminRutasScreen() {
   const mapContainerRef = useRef(null);
@@ -14,24 +111,23 @@ export default function AdminRutasScreen() {
   const capasRef = useRef([]);
   const intervalsRef = useRef([]);
 
-  const [rutas, setRutas] = useState(() => obtenerRutasSistema());
-  const [rutasMonitoreadas, setRutasMonitoreadas] = useState(() =>
-    obtenerRutasSistema().map((r) => r.id)
-  );
+  const [rutas, setRutas] = useState([]);
+  const [rutasMonitoreadas, setRutasMonitoreadas] = useState([]);
+  const [cargando, setCargando] = useState(true);
+  const [enviando, setEnviando] = useState(false);
+  const [eliminando, setEliminando] = useState(false);
+  const [mensaje, setMensaje] = useState(null);
+
   const [modalAgregarAbierto, setModalAgregarAbierto] = useState(false);
   const [rutaAEliminar, setRutaAEliminar] = useState(null);
 
   const [nuevaRuta, setNuevaRuta] = useState({
-    nombre: '',
-    descripcion: '',
-    corredor: 'surNorte',
-    color: '#00a8cc',
-    cantidadBuses: 2,
+    nombre_ruta: '',
+    descripcion_recorrido: '',
+    corredor_vial: '',
+    color_linea: 'Naranja',
+    buses_activos: 2,
   });
-
-  useEffect(() => {
-    guardarRutasSistema(rutas);
-  }, [rutas]);
 
   const limpiarCapasMapa = () => {
     const map = mapInstanceRef.current;
@@ -43,6 +139,51 @@ export default function AdminRutasScreen() {
     intervalsRef.current = [];
   };
 
+  const cargarRutasDesdeBackend = async (activarTodas = false) => {
+    setCargando(true);
+    try {
+      const response = await fetch(API_RUTAS_URL, {
+        method: 'GET',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+      });
+
+      const dataJson = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(dataJson?.message || 'Error al consultar las rutas.');
+      }
+
+      const lista = Array.isArray(dataJson?.data)
+        ? dataJson.data
+        : Array.isArray(dataJson)
+          ? dataJson
+          : [];
+
+      const normalizadas = lista.map((item, idx) => normalizarRutaBackend(item, idx));
+      setRutas(normalizadas);
+
+      if (activarTodas) {
+        setRutasMonitoreadas(normalizadas.map((r) => r.id));
+      } else {
+        setRutasMonitoreadas((prev) =>
+          prev.filter((id) => normalizadas.some((r) => r.id === id))
+        );
+      }
+    } catch (error) {
+      setMensaje({
+        tipo: 'error',
+        texto: error.message || 'No se pudieron cargar las rutas del servidor.',
+      });
+      setRutas([]);
+    } finally {
+      setCargando(false);
+    }
+  };
+
+  useEffect(() => {
+    cargarRutasDesdeBackend(true);
+  }, []);
+
   useEffect(() => {
     if (!mapContainerRef.current || mapInstanceRef.current) return;
 
@@ -52,7 +193,7 @@ export default function AdminRutasScreen() {
       'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
       {
         maxZoom: 19,
-        attribution: 'Tiles &copy; Esri',
+        attribution: 'Tiles © Esri',
       }
     ).addTo(map);
 
@@ -65,7 +206,6 @@ export default function AdminRutasScreen() {
     };
   }, []);
 
-  // Renderiza todas las rutas activas en seguimiento simultáneo
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
@@ -149,50 +289,136 @@ export default function AdminRutasScreen() {
     }
   };
 
-  const handleCrearRuta = (e) => {
+  const handleCrearRuta = async (e) => {
     e.preventDefault();
-    if (!nuevaRuta.nombre.trim()) return;
 
-    const corredorSeleccionado =
-      corredoresArmenia[nuevaRuta.corredor] || corredoresArmenia.surNorte;
+    const nombreTrim = nuevaRuta.nombre_ruta.trim();
+    const descTrim = nuevaRuta.descripcion_recorrido.trim();
+    const corredorTrim = nuevaRuta.corredor_vial.trim();
+    const colorTrim = nuevaRuta.color_linea.trim();
+    const busesNum = Number(nuevaRuta.buses_activos);
 
-    const totalBuses = Math.max(1, Math.min(5, Number(nuevaRuta.cantidadBuses) || 2));
-    const prefijo = Math.floor(300 + Math.random() * 600);
+    if (!nombreTrim || !descTrim || !corredorTrim || !colorTrim) {
+      setMensaje({
+        tipo: 'error',
+        texto: 'Todos los campos de la ruta son obligatorios.',
+      });
+      return;
+    }
 
-    const busesGenerados = Array.from({ length: totalBuses }, (_, idx) => ({
-      id: `BUS-${prefijo + idx}`,
-      puntoInicioIdx: idx % corredorSeleccionado.puntos.length,
-      velocidad: 0.6,
-    }));
+    if (!Number.isInteger(busesNum) || busesNum < 0) {
+      setMensaje({
+        tipo: 'error',
+        texto: 'La cantidad de buses debe ser un número entero igual o mayor a cero.',
+      });
+      return;
+    }
 
-    const nueva = {
-      id: `ruta-${Date.now()}`,
-      nombre: nuevaRuta.nombre.trim(),
-      descripcion:
-        nuevaRuta.descripcion.trim() || `Recorrido operativo en ${corredorSeleccionado.label}.`,
-      estado: `En servicio (${totalBuses} ${totalBuses === 1 ? 'bus activo' : 'buses activos'})`,
-      color: nuevaRuta.color,
-      puntos: corredorSeleccionado.puntos,
-      buses: busesGenerados,
-    };
+    setEnviando(true);
+    setMensaje(null);
 
-    setRutas((prev) => [...prev, nueva]);
-    setRutasMonitoreadas((prev) => [...prev, nueva.id]);
-    setNuevaRuta({
-      nombre: '',
-      descripcion: '',
-      corredor: 'surNorte',
-      color: '#00a8cc',
-      cantidadBuses: 2,
-    });
-    setModalAgregarAbierto(false);
+    try {
+      const response = await fetch(API_RUTAS_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          nombre_ruta: nombreTrim,
+          descripcion_recorrido: descTrim,
+          corredor_vial: corredorTrim,
+          color_linea: colorTrim,
+          buses_activos: busesNum,
+        }),
+      });
+
+      const dataJson = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        throw new Error(dataJson?.message || 'No se pudo registrar la ruta.');
+      }
+
+      const creadaRaw = dataJson?.data || {
+        nombre_ruta: nombreTrim,
+        descripcion_recorrido: descTrim,
+        corredor_vial: corredorTrim,
+        color_linea: colorTrim,
+        buses_activos: busesNum,
+        estado: true,
+      };
+
+      const rutaCreada = normalizarRutaBackend(creadaRaw, rutas.length);
+
+      setRutas((prev) => [...prev, rutaCreada]);
+      setRutasMonitoreadas((prev) => [...prev, rutaCreada.id]);
+      setNuevaRuta({
+        nombre_ruta: '',
+        descripcion_recorrido: '',
+        corredor_vial: '',
+        color_linea: 'Naranja',
+        buses_activos: 2,
+      });
+      setModalAgregarAbierto(false);
+      setMensaje({
+        tipo: 'success',
+        texto: dataJson?.message || 'Ruta registrada correctamente.',
+      });
+    } catch (error) {
+      setMensaje({
+        tipo: 'error',
+        texto: error.message || 'Error al registrar la ruta.',
+      });
+    } finally {
+      setEnviando(false);
+    }
   };
 
-  const confirmarEliminarRuta = () => {
+  // Elimina la ruta seleccionada en el backend mediante DELETE /rutas/:id
+  const confirmarEliminarRuta = async () => {
     if (!rutaAEliminar) return;
-    setRutas((prev) => prev.filter((r) => r.id !== rutaAEliminar.id));
-    setRutasMonitoreadas((prev) => prev.filter((id) => id !== rutaAEliminar.id));
-    setRutaAEliminar(null);
+
+    const idNum = rutaAEliminar.idRutaNumerico ?? Number(rutaAEliminar.id);
+
+    if (!Number.isInteger(idNum) || idNum <= 0) {
+      setMensaje({
+        tipo: 'error',
+        texto: 'El identificador de la ruta no es válido para eliminar.',
+      });
+      setRutaAEliminar(null);
+      return;
+    }
+
+    setEliminando(true);
+    setMensaje(null);
+
+    try {
+      const response = await fetch(`${API_RUTAS_URL}/${idNum}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+      });
+
+      const dataJson = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        throw new Error(dataJson?.message || 'No se pudo eliminar la ruta.');
+      }
+
+      setRutas((prev) => prev.filter((r) => r.id !== rutaAEliminar.id));
+      setRutasMonitoreadas((prev) => prev.filter((id) => id !== rutaAEliminar.id));
+      setRutaAEliminar(null);
+      setMensaje({
+        tipo: 'success',
+        texto: dataJson?.message || 'Ruta eliminada correctamente.',
+      });
+    } catch (error) {
+      setRutaAEliminar(null);
+      setMensaje({
+        tipo: 'error',
+        texto: error.message || 'Error al eliminar la ruta.',
+      });
+    } finally {
+      setEliminando(false);
+    }
   };
 
   const totalBusesFlota = rutas.reduce((acc, r) => acc + r.buses.length, 0);
@@ -203,6 +429,17 @@ export default function AdminRutasScreen() {
         <h2>⚙️ Gestión y Rastreo de Flota</h2>
         <p>Agrega, elimina y supervisa varias rutas simultáneamente en Armenia.</p>
       </div>
+
+      {mensaje && (
+        <div
+          className={`alert-message ${
+            mensaje.tipo === 'success' ? 'alert-success' : 'alert-error'
+          }`}
+          style={{ marginBottom: '12px' }}
+        >
+          {mensaje.texto}
+        </div>
+      )}
 
       <div className="admin-stats-bar">
         <div className="admin-stat-box">
@@ -227,7 +464,8 @@ export default function AdminRutasScreen() {
         <div className="admin-map-top">
           <h3>🛰️ Seguimiento Multi-Ruta</h3>
           <span className="admin-live-badge">
-            ● {rutasMonitoreadas.length} {rutasMonitoreadas.length === 1 ? 'ruta activa' : 'rutas activas'}
+            ● {rutasMonitoreadas.length}{' '}
+            {rutasMonitoreadas.length === 1 ? 'ruta activa' : 'rutas activas'}
           </span>
         </div>
 
@@ -245,7 +483,10 @@ export default function AdminRutasScreen() {
           <button
             type="button"
             className="btn-nueva-ruta"
-            onClick={() => setModalAgregarAbierto(true)}
+            onClick={() => {
+              setMensaje(null);
+              setModalAgregarAbierto(true);
+            }}
           >
             + Nueva Ruta
           </button>
@@ -257,9 +498,13 @@ export default function AdminRutasScreen() {
         <p className="descripcion">Activa o pausa el seguimiento de cada ruta en el mapa.</p>
 
         <div className="admin-rutas-lista">
-          {rutas.length === 0 ? (
+          {cargando ? (
             <p style={{ textAlign: 'center', color: '#777', fontSize: '0.8rem', padding: '14px' }}>
-              No hay rutas registradas. Crea una con &ldquo;+ Nueva Ruta&rdquo;.
+              Cargando rutas desde el servidor...
+            </p>
+          ) : rutas.length === 0 ? (
+            <p style={{ textAlign: 'center', color: '#777', fontSize: '0.8rem', padding: '14px' }}>
+              No hay rutas registradas en la base de datos. Crea una con “+ Nueva Ruta”.
             </p>
           ) : (
             rutas.map((ruta) => {
@@ -281,9 +526,12 @@ export default function AdminRutasScreen() {
                   </div>
 
                   <p className="admin-ruta-desc">{ruta.descripcion}</p>
+                  <p className="admin-ruta-desc" style={{ fontSize: '0.75rem', opacity: 0.85 }}>
+                    Corredor: <b>{ruta.corredor}</b> · Color: <b>{ruta.colorTexto}</b>
+                  </p>
 
                   <div className="admin-ruta-footer">
-                    <span className="admin-ruta-buses">● {ruta.estado}</span>
+                    <span className="admin-ruta-buses">● {ruta.estadoTexto}</span>
 
                     <div className="admin-ruta-btns">
                       <button
@@ -297,7 +545,10 @@ export default function AdminRutasScreen() {
                       <button
                         type="button"
                         className="btn-eliminar-ruta"
-                        onClick={() => setRutaAEliminar(ruta)}
+                        onClick={() => {
+                          setMensaje(null);
+                          setRutaAEliminar(ruta);
+                        }}
                       >
                         🗑️ Eliminar
                       </button>
@@ -319,8 +570,9 @@ export default function AdminRutasScreen() {
               type="button"
               className="btn-cerrar"
               onClick={() => setModalAgregarAbierto(false)}
+              disabled={enviando}
             >
-              &times;
+              ×
             </button>
           </div>
 
@@ -330,8 +582,11 @@ export default function AdminRutasScreen() {
               <input
                 type="text"
                 placeholder="Ej: Ruta 3: La Patria - Centro - Norte"
-                value={nuevaRuta.nombre}
-                onChange={(e) => setNuevaRuta({ ...nuevaRuta, nombre: e.target.value })}
+                value={nuevaRuta.nombre_ruta}
+                onChange={(e) =>
+                  setNuevaRuta({ ...nuevaRuta, nombre_ruta: e.target.value })
+                }
+                disabled={enviando}
                 required
               />
             </div>
@@ -341,37 +596,53 @@ export default function AdminRutasScreen() {
               <input
                 type="text"
                 placeholder="Ej: Cobertura barrios del sur hacia el centro"
-                value={nuevaRuta.descripcion}
-                onChange={(e) => setNuevaRuta({ ...nuevaRuta, descripcion: e.target.value })}
+                value={nuevaRuta.descripcion_recorrido}
+                onChange={(e) =>
+                  setNuevaRuta({ ...nuevaRuta, descripcion_recorrido: e.target.value })
+                }
+                disabled={enviando}
+                required
               />
             </div>
 
             <div className="admin-form-group">
               <label>Corredor vial en Armenia</label>
-              <select
-                value={nuevaRuta.corredor}
-                onChange={(e) => setNuevaRuta({ ...nuevaRuta, corredor: e.target.value })}
-              >
-                {Object.entries(corredoresArmenia).map(([key, item]) => (
-                  <option key={key} value={key}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
+              <input
+                type="text"
+                list="corredores-sugeridos"
+                placeholder="Ej: Centro - Occidente"
+                value={nuevaRuta.corredor_vial}
+                onChange={(e) =>
+                  setNuevaRuta({ ...nuevaRuta, corredor_vial: e.target.value })
+                }
+                disabled={enviando}
+                required
+              />
+              {corredoresArmenia && (
+                <datalist id="corredores-sugeridos">
+                  {Object.values(corredoresArmenia).map((item, i) => (
+                    <option key={i} value={item.label} />
+                  ))}
+                </datalist>
+              )}
             </div>
 
             <div className="admin-form-row">
               <div className="admin-form-group">
                 <label>Color de línea</label>
                 <select
-                  value={nuevaRuta.color}
-                  onChange={(e) => setNuevaRuta({ ...nuevaRuta, color: e.target.value })}
+                  value={nuevaRuta.color_linea}
+                  onChange={(e) =>
+                    setNuevaRuta({ ...nuevaRuta, color_linea: e.target.value })
+                  }
+                  disabled={enviando}
                 >
-                  <option value="#00a8cc">Azul Cian</option>
-                  <option value="#e63946">Rojo</option>
-                  <option value="#27ae60">Verde</option>
-                  <option value="#8e44ad">Morado</option>
-                  <option value="#f39c12">Naranja</option>
+                  <option value="Naranja">Naranja</option>
+                  <option value="Azul">Azul</option>
+                  <option value="Rojo">Rojo</option>
+                  <option value="Verde">Verde</option>
+                  <option value="Amarillo">Amarillo</option>
+                  <option value="Morado">Morado</option>
                 </select>
               </div>
 
@@ -379,18 +650,25 @@ export default function AdminRutasScreen() {
                 <label>Buses activos</label>
                 <input
                   type="number"
-                  min={1}
-                  max={5}
-                  value={nuevaRuta.cantidadBuses}
+                  min={0}
+                  max={20}
+                  value={nuevaRuta.buses_activos}
                   onChange={(e) =>
-                    setNuevaRuta({ ...nuevaRuta, cantidadBuses: e.target.value })
+                    setNuevaRuta({ ...nuevaRuta, buses_activos: e.target.value })
                   }
+                  disabled={enviando}
+                  required
                 />
               </div>
             </div>
 
-            <button type="submit" className="btn-primary" style={{ backgroundColor: '#28a745' }}>
-              Guardar y Activar en Mapa
+            <button
+              type="submit"
+              className="btn-primary"
+              style={{ backgroundColor: '#28a745' }}
+              disabled={enviando}
+            >
+              {enviando ? 'Guardando...' : 'Guardar y Activar en Mapa'}
             </button>
           </form>
         </div>
@@ -405,13 +683,14 @@ export default function AdminRutasScreen() {
               type="button"
               className="btn-cerrar"
               onClick={() => setRutaAEliminar(null)}
+              disabled={eliminando}
             >
-              &times;
+              ×
             </button>
           </div>
 
           <p className="modal-subtitle">
-            ¿Deseas eliminar permanentemente la ruta &ldquo;{rutaAEliminar?.nombre}&rdquo; del sistema SETI?
+            ¿Deseas eliminar permanentemente la ruta “{rutaAEliminar?.nombre}” del sistema SETI?
           </p>
 
           <div className="modal-actions">
@@ -419,17 +698,19 @@ export default function AdminRutasScreen() {
               type="button"
               className="btn-primary"
               style={{ backgroundColor: '#718093' }}
-              onClick={() => setRutaAEliminar(null)} 
+              onClick={() => setRutaAEliminar(null)}
+              disabled={eliminando}
             >
-              Cancelar juano
+              Cancelar
             </button>
             <button
               type="button"
               className="btn-primary"
               style={{ backgroundColor: '#d9534f' }}
               onClick={confirmarEliminarRuta}
+              disabled={eliminando}
             >
-              Eliminar
+              {eliminando ? 'Eliminando...' : 'Eliminar'}
             </button>
           </div>
         </div>
